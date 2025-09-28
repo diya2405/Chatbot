@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="icon" href="data:,">
+  <meta charset="UTF-8" />
+  <title>Chatbot UI</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+      background: #f9f9f9;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    #chatbox {
+      width: 600px;
+      height: 400px;
+      border: 1px solid #ccc;
+      padding: 10px;
+      overflow-y: scroll;
+      background: white;
+      box-shadow: 0 0 8px rgba(0,0,0,0.1);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+    }
+    #inputArea {
+      margin-top: 10px;
+      display: flex;
+      width: 600px;
+    }
+    input[type="text"] {
+      flex-grow: 1;
+      padding: 10px;
+      font-size: 16px;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+      box-sizing: border-box;
+    }
+    button {
+      margin-left: 8px;
+      padding: 10px 20px;
+      font-size: 16px;
+      border: none;
+      border-radius: 5px;
+      background-color: #007bff;
+      color: white;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background-color 0.3s ease;
+    }
+    button:hover {
+      background-color: #0056b3;
+    }
+    .user-msg, .bot-msg {
+      margin: 5px 0;
+      padding: 10px 15px;
+      border-radius: 15px;
+      max-width: 80%;
+      word-wrap: break-word;
+      white-space: pre-wrap;
+      font-size: 15px;
+      line-height: 1.4;
+    }
+    .user-msg {
+      background-color: #d1e7ff;
+      color: #084298;
+      align-self: flex-end;
+      text-align: right;
+    }
+    .bot-msg {
+      background-color: #e2f0d9;
+      color: #2d4a20;
+      align-self: flex-start;
+      text-align: left;
+      position: relative;
+    }
+    /* Typing animation */
+    .typing {
+      width: 60px;
+      height: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 5px 0;
+      padding: 10px 15px;
+      border-radius: 15px;
+      background-color: #e2f0d9;
+      align-self: flex-start;
+    }
+    .typing span {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      background-color: #2d4a20;
+      border-radius: 50%;
+      animation: blink 1.4s infinite ease-in-out both;
+    }
+    .typing span:nth-child(1) { animation-delay: 0s; }
+    .typing span:nth-child(2) { animation-delay: 0.2s; }
+    .typing span:nth-child(3) { animation-delay: 0.4s; }
+
+    #micBtn {
+      cursor: pointer;
+      background-color: transparent;
+      border: none;
+      outline: none;
+      user-select: none;
+      margin-left: 4px;
+      font-size: 18px;
+    }
+    #micBtn.listening {
+      color: red;
+    }
+
+    @keyframes blink {
+      0%, 80%, 100% { opacity: 0.3; }
+      40% { opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+  <h2>Chatbot Interface</h2>
+  <div id="chatbox"></div>
+  <div id="inputArea">
+    <input type="text" id="userInput" placeholder="Type your symptom" autocomplete="off" />
+    <button id="sendBtn">Send</button>
+    <button id="micBtn" title="Speak">🎤</button>
+  </div>
+
+  <script>
+    let conversationId = localStorage.getItem('conversationId') || 'default_session';
+    let chatbox = document.getElementById('chatbox');
+    let userInput = document.getElementById('userInput');
+    let sendBtn = document.getElementById('sendBtn');
+    let micBtn = document.getElementById('micBtn');
+
+    window.onload = () => {
+      let savedMessages = localStorage.getItem('chatMessages');
+      if (savedMessages) {
+        chatbox.innerHTML = savedMessages;
+        chatbox.scrollTop = chatbox.scrollHeight;
+      }
+      userInput.focus();
+    };
+
+    function appendMessage(text, sender, isHtml = false) {
+      let msgElem = document.createElement('div');
+      if (isHtml) {
+        msgElem.innerHTML = text;
+      } else {
+        msgElem.textContent = text;
+      }
+      msgElem.className = sender === 'user' ? 'user-msg' : 'bot-msg';
+      chatbox.appendChild(msgElem);
+      chatbox.scrollTop = chatbox.scrollHeight;
+      localStorage.setItem('chatMessages', chatbox.innerHTML);
+    }
+
+    function showTyping() {
+      let typingElem = document.createElement('div');
+      typingElem.className = 'typing';
+      typingElem.id = 'typingIndicator';
+      typingElem.innerHTML = '<span></span><span></span><span></span>';
+      chatbox.appendChild(typingElem);
+      chatbox.scrollTop = chatbox.scrollHeight;
+    }
+
+    function removeTyping() {
+      let typingElem = document.getElementById('typingIndicator');
+      if (typingElem) {
+        chatbox.removeChild(typingElem);
+      }
+    }
+
+    async function sendMessage() {
+      let text = userInput.value.trim();
+      if (!text) return;
+
+      appendMessage('You: ' + text, 'user');
+      userInput.value = '';
+      userInput.focus();
+
+      showTyping();
+
+      let payload = {
+        symptoms: [text],
+        role: 'user',
+        conversation_id: conversationId
+      };
+
+      try {
+        let response = await fetch('http://127.0.0.1:8000/chat', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+
+        removeTyping();
+
+        if (!response.ok) {
+          appendMessage('Error: ' + response.statusText, 'bot');
+          return;
+        }
+
+        let data = await response.json();
+        let formattedResponse = data.response.replace(/\n/g, '<br>').replace(/\* (.+)/g, '&#8226; $1');
+        appendMessage(formattedResponse, 'bot', true);
+
+        conversationId = data.conversation_id;
+        localStorage.setItem('conversationId', conversationId);
+
+      } catch (err) {
+        removeTyping();
+        appendMessage('Connection error: ' + err.message, 'bot');
+      }
+    }
+
+    userInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    sendBtn.addEventListener('click', sendMessage);
+
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+      micBtn.style.display = 'none';
+    } else {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const recognition = new SpeechRecognition();
+      recognition.lang = 'en-US';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      micBtn.addEventListener('click', () => {
+        if (micBtn.classList.contains('listening')) {
+          recognition.stop();
+          micBtn.classList.remove('listening');
+          micBtn.style.color = '';
+        } else {
+          recognition.start();
+          micBtn.classList.add('listening');
+          micBtn.style.color = 'red';
+        }
+      });
+
+      recognition.addEventListener('result', (event) => {
+        let transcript = event.results[0][0].transcript;
+        userInput.value = transcript;
+        sendMessage();
+      });
+
+      recognition.addEventListener('end', () => {
+        micBtn.classList.remove('listening');
+        micBtn.style.color = '';
+      });
+
+      recognition.addEventListener('error', (event) => {
+        console.error('Speech recognition error', event.error);
+        micBtn.classList.remove('listening');
+        micBtn.style.color = '';
+      });
+    }
+  </script>
+</body>
+</html>
